@@ -18,15 +18,24 @@ python3 ~/.claude/skills/peer-sessions/scripts/spawn-fleet.py --placement window
 
 Each argument is `NAME:DIR`. The script prints each session's `uds:` address and the exact teardown commands, returns when every session is addressable, and names each session that stalled.
 
-`--placement` says where the fleet appears. You choose it. Ask the user only when the choice changes their screen and you cannot tell what they want.
+`--placement` says where the fleet appears. The default follows the table below, so pass it only to override. Ask the user only when the choice changes their screen and you cannot tell what they want.
 
 | Placement | Where the peers land | Pick it when |
 |---|---|---|
-| `split` | new panes beside your own pane, in your workspace | 1-3 peers, short work, the user watches you work. Your pane keeps the focus. |
-| `workspace` (default) | new workspaces in your window | 3+ peers, or work that runs for minutes. The user's current screen stays clean, and one tab click reaches the fleet. |
+| `split` (default, 1-3 peers) | new panes beside your own pane, in your workspace | short work, the user watches you work. Your pane keeps the focus. |
+| `workspace` (default, 4+ peers) | new workspaces in your window | work that runs for minutes. The user's current screen stays clean, and one tab click reaches the fleet. |
 | `window` | a new window, with the workspaces inside it | a big fleet, a screen recording, or a second monitor. |
 
-The script auto-detects its backend: cmux if it's on `PATH`, else herdr. On herdr, `--placement window` has no equivalent (herdr's CLI has workspaces and panes, not OS windows) and `--direction` supports only `right`/`down` — the script exits with a clear message rather than a crash if you ask for either. Everything else (`split`, `workspace`, addressing, teardown) works the same on both backends.
+A small fleet belongs beside the user. Sending one peer to its own workspace hides it, and the user has to go looking for the work they asked for. If you have no pane to split (you are not inside a multiplexer), the default falls back to `workspace` rather than failing.
+
+**Put a peer in the wrong place? Move the pane, do not respawn it** — a respawn throws away a session you already briefed, along with everything it has done since:
+
+```bash
+herdr pane move <PEER_PANE> --tab <YOUR_TAB> --target-pane <YOUR_PANE> --split right --ratio 0.5
+herdr pane focus --direction left --pane <PEER_PANE>   # the move takes focus; give it back
+```
+
+The script auto-detects its backend: herdr when you are inside herdr (`HERDR_ENV`), else cmux if it's on `PATH`, else herdr. On herdr, `--placement window` has no equivalent (herdr's CLI has workspaces and panes, not OS windows) and `--direction` supports only `right`/`down` — the script exits with a clear message rather than a crash if you ask for either. Everything else (`split`, `workspace`, addressing, teardown) works the same on both backends.
 
 Every other flag (`--direction`, `--focus`, `--per-workspace`, `--model`, `--claude-arg`, …) and the per-placement edge cases: read `references/placement.md`.
 

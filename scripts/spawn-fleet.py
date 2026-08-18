@@ -31,9 +31,46 @@ from peer_registry import live_records, normalized_name, record_identity, socket
 UUID = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
 HERDR_DIRECTIONS = {"right", "down"}
 
+# Above this many peers, panes beside the caller stop being readable and the
+# fleet belongs in its own workspace. Matches the placement table in SKILL.md.
+SPLIT_DEFAULT_MAX_PEERS = 3
+
+
+def default_placement(specs, caller):
+    """Small fleets land beside the caller; larger ones get their own workspace.
+
+    The placement table has always said split is the answer for a handful of
+    peers on short work, but the flag defaulted to workspace, so the common
+    case only got the documented behavior when the caller passed --placement
+    explicitly. The default now follows the same rule the table states.
+
+    `split` needs a pane to split, and build_splits* exits when there is none.
+    That exit is right for an explicit --placement split (the caller asked for
+    something impossible and should hear so), but a *default* must never turn a
+    call that used to work into an error, so a caller with no pane falls back
+    to workspace.
+    """
+    if not caller.get("surface"):
+        return "workspace"
+    return "split" if len(specs) <= SPLIT_DEFAULT_MAX_PEERS else "workspace"
+
 
 def detect_backend():
-    """Pick cmux if present (unchanged default), else herdr, else fail clearly."""
+    """Pick the multiplexer this session is *inside*, else fall back to PATH.
+
+    Presence on PATH is not identity. A machine can have both installed while
+    the session runs inside exactly one of them, and spawning into the other
+    puts the fleet on a surface the user is not looking at — the split lands
+    beside a pane in some other multiplexer, or the teardown block names
+    objects that do not exist. So an explicit "you are here" marker from the
+    live environment outranks PATH order.
+
+    Only herdr publishes such a marker (HERDR_ENV, alongside HERDR_PANE_ID and
+    HERDR_SOCKET_PATH). cmux has no documented equivalent, so its detection is
+    unchanged: if no marker says otherwise, PATH order decides, cmux first.
+    """
+    if os.environ.get("HERDR_ENV") and shutil.which("herdr"):
+        return "herdr"
     if shutil.which("cmux"):
         return "cmux"
     if shutil.which("herdr"):
@@ -445,9 +482,10 @@ def main():
     parser.add_argument(
         "--placement",
         choices=("split", "workspace", "window"),
-        default="workspace",
+        default=None,
         help="split: panes beside this one. workspace: new workspaces in this "
-        "window. window: a new window (cmux only; default: workspace)",
+        "window. window: a new window (cmux only). Default follows fleet size: "
+        f"split for <={SPLIT_DEFAULT_MAX_PEERS} peers, workspace above that",
     )
     parser.add_argument(
         "--window", action="store_true", help="alias for --placement window"
@@ -473,7 +511,10 @@ def main():
     args = parser.parse_args()
 
     backend = detect_backend()
-    placement = "window" if args.window else args.placement
+    caller = caller_context(backend)
+    placement = (
+        "window" if args.window else (args.placement or default_placement(args.specs, caller))
+    )
     if placement == "window" and backend == "herdr":
         sys.exit(
             "error: --placement window has no herdr equivalent (herdr's CLI "
@@ -500,7 +541,6 @@ def main():
             *extra,
         ]
 
-    caller = caller_context(backend)
 
     if backend == "herdr":
         if placement == "split":
